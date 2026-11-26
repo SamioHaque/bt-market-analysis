@@ -269,9 +269,12 @@ function syncControls() {
 
 /* ---------- map ---------- */
 const map = L.map('map', { zoomControl: true, preferCanvas: false }).setView([37.95, -85.1], 9);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd',
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>' }).addTo(map);
-map.fitBounds(L.latLngBounds(LIST.map((r) => [r.lat, r.lng])).pad(0.05));
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+const HOME = L.latLngBounds(LIST.map((r) => [r.lat, r.lng])).pad(0.05);
+map.fitBounds(HOME);
+// Re-fit once the page layout has settled, so the map opens zoomed to the market
+window.addEventListener('load', () => setTimeout(() => { map.invalidateSize(); map.fitBounds(HOME); }, 150));
 const gMarket = L.layerGroup().addTo(map), gRadius = L.layerGroup().addTo(map), gRoutes = L.layerGroup().addTo(map), gList = L.layerGroup().addTo(map), gPlaces = L.layerGroup().addTo(map);
 const drawn = new L.FeatureGroup().addTo(map);
 map.addControl(new L.Control.Draw({ position: 'topleft', edit: { featureGroup: drawn, remove: true },
