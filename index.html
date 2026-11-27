@@ -97,6 +97,7 @@
   .fs-btn { width:34px; height:34px; display:flex; align-items:center; justify-content:center; background:#fff; cursor:pointer; border:0; padding:0; }
   .fs-btn:hover { background:#f4f4f4; }
   .fs-btn svg { width:18px; height:18px; }
+  #ztable td:first-child { min-width:150px; }
   :focus-visible { outline:2px solid var(--orange); outline-offset:2px; }
 </style>
 </head>
@@ -137,6 +138,7 @@
           <label class="f">To percentile<input id="f-pmax" type="number" min="0" max="100" step="1" value="100"></label>
           <span class="hint">0 = lowest earner, 100 = top earner. E.g. 70 to 90 = the 70th–90th percentile band.</span>
         </div>
+        <div class="custom" id="f-rev"><label class="f">Min revenue ($)<input id="f-rmin" type="number" min="0" step="5000" placeholder="Any"></label><label class="f">Max revenue ($)<input id="f-rmax" type="number" min="0" step="5000" placeholder="Any"></label></div>
         <label class="f">Distance to nearest distillery<select id="f-maxdist"><option value="0">Any distance</option><option value="3">Within 3 mi</option><option value="6">Within 6 mi</option><option value="10">Within 10 mi</option><option value="15">Within 15 mi</option></select></label>
         <label class="f">Base near<select id="f-near"></select></label>
         <label class="f">…within<select id="f-nearmi"><option value="0">Anywhere</option><option value="5">5 mi</option><option value="10">10 mi</option><option value="15">15 mi</option><option value="20">20 mi</option></select></label>
@@ -160,11 +162,21 @@
     <div class="card"><div class="tablewrap tall"><table class="sticky" id="ltable"><thead><tr></tr></thead><tbody></tbody></table></div></div>
   </section>
 
+
+  <section class="sec hide-full">
+    <h2>Size and revenue mix</h2>
+    <p class="sub">Everything here follows your filters, including the drawn area and revenue range. "Odds" are measured against all listings matching your other filters (ignoring revenue range and percentile), for the band chosen in the filters (<span class="bl">top 20%</span>).</p>
+    <div class="grid">
+      <div class="card"><h3>Bedroom distribution</h3><div class="tablewrap"><table id="brtable"><thead><tr><th>Bedrooms</th><th class="num">Listings</th><th class="num">Share</th><th class="num">Median revenue</th><th class="num">Median ADR</th><th class="num">Median occ.</th><th class="num">Odds: <span class="bl">top 20%</span></th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h3>Revenue distribution</h3><div class="chart" id="c-revdist"></div>
+        <div class="tablewrap"><table id="revtable"><thead><tr><th>Annual revenue</th><th class="num">Listings</th><th class="num">Share</th><th class="num">Median bedrooms</th><th class="num">Median ADR</th><th class="num">Median occ.</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
   <section class="sec hide-full">
     <h2>Where it works</h2>
     <p class="sub">Revenue is compared with the median for the same bedroom count, so areas with bigger homes don't look better just because of size.</p>
     <div class="grid">
-      <div class="card"><h3>Performance by area</h3><p class="note">Sorted best to worst on revenue vs. same-size homes. Click a row to filter. Large homes are 4BR+.</p>
+      <div class="card"><h3>Performance by area</h3><p class="note">Follows every filter. Sorted best to worst on revenue vs. same-size homes; click a row to filter to that area. Large homes are 4BR+.</p>
         <div class="tablewrap"><table id="ztable"><thead><tr><th>Area</th><th class="num">Listings</th><th class="num">4BR+</th><th class="num">4BR+ median</th><th class="num">vs. same size</th><th class="num">4BR+ in <span class="bl">top 20%</span></th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><h3>Distance to the nearest distillery</h3><p class="note">Bars: share of listings in the <span class="bl">top 20%</span>. Labels add revenue vs. same-size homes.</p><div class="chart" id="c-dist"></div></div>
       <div class="card"><h3>Distilleries within 15 miles</h3><p class="note">More distilleries nearby means more stops per day without a long drive.</p><div class="chart" id="c-dens"></div></div>
@@ -173,9 +185,10 @@
 
   <section class="sec hide-full">
     <h2>What drives revenue</h2>
-    <p class="sub">Uses your area, bedroom, distance and drawn-area filters; ignores revenue percentile and amenity filters so the comparison stays fair.</p>
+    <p class="sub">Uses every filter except revenue percentile, revenue range and must-have amenities, so the comparison stays fair.</p>
     <div class="grid">
-      <div class="card"><h3>Amenity lift</h3><p class="note">Revenue vs. same-size homes with the amenity, divided by without it. Amenities in fewer than 5 matching listings are hidden.</p><div class="chart" id="c-amen"></div></div>
+      <div class="card"><h3>Revenue uplift by amenity</h3><p class="note">Revenue vs. same-size homes with the amenity, divided by without it. Amenities in fewer than 5 matching listings are hidden.</p><div class="chart" id="c-amen"></div></div>
+      <div class="card"><h3>Amenity penetration</h3><p class="note">How common each amenity is among matching listings, and among those in the <span class="bl">top 20%</span>.</p><div class="tablewrap"><table id="amtable"><thead><tr><th>Amenity</th><th class="num">Listings with it</th><th class="num">Penetration</th><th class="num">Penetration in <span class="bl">top 20%</span></th><th class="num">Revenue uplift</th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><h3>Odds of reaching the <span class="bl">top 20%</span> by bedrooms</h3><p class="note">Hover a bar for median revenue.</p><div class="chart" id="c-br"></div></div>
     </div>
   </section>
@@ -219,7 +232,7 @@ const DATA = JSON.parse(document.getElementById('data').textContent);
 const LIST = DATA.listings, PLACES = DATA.places, ROUTES = DATA.routes, SEASON = DATA.season, THEMES = DATA.themes;
 const TIER = { 'Top 10%':'#0f4c3a', 'Top 10–20%':'#2e7d5b', 'Top 20–30%':'#e9a23b', 'Top 30–50%':'#f3cf8c', 'Bottom 50%':'#b9bdb8' };
 const RCOL = { 'North Loop':'#e9a23b', 'South Loop':'#8c4a1c', 'Connector':'#7a7a7a', 'I-64 Corridor':'#2b6cb0', 'Horse Country':'#6b4fa0' };
-const DEF = { zone:'', minbr:0, tier:'all', pmin:0, pmax:100, maxdist:0, near:'', nearmi:0, route:'all', amen:[], layers:['Distillery','Horse racing','Town','City','Attraction','Market'], area:null, sort:'revenue:desc' };
+const DEF = { zone:'', minbr:0, tier:'all', pmin:0, pmax:100, rmin:null, rmax:null, maxdist:0, near:'', nearmi:0, route:'all', amen:[], layers:['Distillery','Horse racing','Town','City','Attraction','Market'], area:null, sort:'revenue:desc' };
 const st = JSON.parse(JSON.stringify(DEF));
 const $ = (s) => document.querySelector(s), $$ = (s) => Array.from(document.querySelectorAll(s));
 const money = (v) => v == null || isNaN(v) ? '—' : '$' + d3.format(',.0f')(v);
@@ -239,6 +252,8 @@ function filt(skip = []) {
     if (!sk.has('minbr') && st.minbr && r.bedrooms < st.minbr) return false;
     if (!sk.has('tier')) { if (st.tier === 'custom') { if (r.percentile < Math.min(st.pmin, st.pmax) || r.percentile > Math.max(st.pmin, st.pmax)) return false; }
       else if (st.tier !== 'all' && r.percentile < 100 - Number(st.tier)) return false; }
+    if (!sk.has('rev') && st.rmin != null && r.revenue < st.rmin) return false;
+    if (!sk.has('rev') && st.rmax != null && r.revenue > st.rmax) return false;
     if (!sk.has('maxdist') && st.maxdist && r.nearest_mi > st.maxdist) return false;
     if (base && miles(r.lat, r.lng, base[0], base[1]) > st.nearmi) return false;
     if (!sk.has('area') && st.area && !inPoly(st.area, r.lng, r.lat)) return false;
@@ -261,6 +276,9 @@ function initControls() {
   on('#f-tier', (e) => { st.tier = e.target.value; update(); });
   on('#f-pmin', (e) => { st.pmin = Math.max(0, Math.min(100, +e.target.value || 0)); update(); });
   on('#f-pmax', (e) => { st.pmax = Math.max(0, Math.min(100, e.target.value === '' ? 100 : +e.target.value)); update(); });
+  const num = (v) => v === '' || v == null || isNaN(+v) ? null : Math.max(0, +v);
+  on('#f-rmin', (e) => { st.rmin = num(e.target.value); update(); });
+  on('#f-rmax', (e) => { st.rmax = num(e.target.value); update(); });
   on('#f-maxdist', (e) => { st.maxdist = +e.target.value; update(); });
   on('#f-near', (e) => { st.near = e.target.value; st.nearmi = st.near ? (st.nearmi || 10) : 0; update(); });
   on('#f-nearmi', (e) => { st.nearmi = +e.target.value; update(); });
@@ -271,7 +289,7 @@ function initControls() {
 }
 function syncControls() {
   $('#f-zone').value = st.zone; $('#f-minbr').value = String(st.minbr); $('#f-tier').value = st.tier; $('#f-custom').hidden = st.tier !== 'custom';
-  $('#f-pmin').value = st.pmin; $('#f-pmax').value = st.pmax; $('#f-maxdist').value = String(st.maxdist); $('#f-near').value = st.near;
+  $('#f-pmin').value = st.pmin; $('#f-pmax').value = st.pmax; $('#f-maxdist').value = String(st.maxdist); $('#f-rmin').value = st.rmin ?? ''; $('#f-rmax').value = st.rmax ?? ''; $('#f-near').value = st.near;
   $('#f-nearmi').value = String(st.nearmi); $('#f-route').value = st.route;
   $$('#f-amen input').forEach((i) => { i.checked = st.amen.includes(i.value); }); $$('#f-layers input').forEach((i) => { i.checked = st.layers.includes(i.value); });
 }
@@ -422,7 +440,7 @@ function seasonCharts() {
 /* ---------- dynamic sections ---------- */
 function update() {
   syncControls();
-  const rows = filt(), base = filt(['tier']), top = base.filter(inBand).length;
+  const rows = filt(), base = filt(['tier', 'rev']), top = base.filter(inBand).length;
   $$('.bl').forEach((el) => { el.textContent = bandLabel(); });
   const mr = median(rows.map((r) => r.revenue)), share = base.length ? Math.round(top / base.length * 100) : 0, rel = median(rows.map((r) => r.rev_vs_br_median));
   $('#t-count').textContent = $('#k-count').textContent = $('#sel-count').textContent = d3.format(',')(rows.length);
@@ -431,27 +449,41 @@ function update() {
   $('#k-rel').textContent = rel == null ? '—' : rel.toFixed(2) + '×';
   drawMap(rows); listingTable(rows);
   // areas
-  const zr = Array.from(d3.group(filt(['zone', 'tier']), (r) => r.zone), ([zone, rs]) => { const big = rs.filter((r) => r.bedrooms >= 4); const rl = median(rs.map((r) => r.rev_vs_br_median));
+  const zr = Array.from(d3.group(filt(['tier', 'rev']), (r) => r.zone), ([zone, rs]) => { const big = rs.filter((r) => r.bedrooms >= 4); const rl = median(rs.map((r) => r.rev_vs_br_median));
     return { zone, n: rs.length, big: big.length, med: big.length ? median(big.map((r) => r.revenue)) : null, rel: rl, top: big.filter(inBand).length }; }).sort((a, b) => (b.rel || 0) - (a.rel || 0));
   $('#ztable tbody').innerHTML = zr.length ? zr.map((z) => `<tr class="click" data-z="${esc(z.zone)}" style="${z.zone === st.zone ? 'background:rgba(233,162,59,.15)' : ''}"><td>${esc(z.zone)}</td><td class="num">${z.n}</td><td class="num">${z.big}</td><td class="num">${money(z.med)}</td><td class="num">${z.rel == null ? '—' : z.rel.toFixed(2) + '×'}</td><td class="num">${z.top}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No listings match these filters.</td></tr>';
   $$('#ztable tbody tr.click').forEach((tr) => tr.addEventListener('click', () => { st.zone = st.zone === tr.dataset.z ? '' : tr.dataset.z; update(); }));
   // distance & density
-  const dr = filt(['maxdist', 'tier']);
+  const dr = filt(['maxdist', 'tier', 'rev']);
   const dbins = [['0–3 mi', 0, 3], ['3–6 mi', 3, 6], ['6–10 mi', 6, 10], ['10+ mi', 10, 999]].map(([b, lo, hi]) => { const s = dr.filter((r) => (r.nearest_mi > lo || lo === 0) && r.nearest_mi <= hi); return { b, n: s.length, top: s.length ? Math.round(s.filter(inBand).length / s.length * 100) : 0, rel: median(s.map((r) => r.rev_vs_br_median)) }; });
   bars($('#c-dist'), dbins, { cat: (d) => d.b, val: (d) => d.top, fmt: (d) => d.top + '% · ' + (d.rel == null ? '—' : d.rel.toFixed(2) + '×'), color: (d) => d.b === '3–6 mi' ? '#e9a23b' : '#0f4c3a', tip: (d) => [d.n + ' listings', d.top + '% in the ' + bandLabel(), 'Revenue vs. same size: ' + (d.rel == null ? '—' : d.rel.toFixed(2) + '×')] });
   const den = [['0–2', 0, 2], ['3–4', 3, 4], ['5–6', 5, 6], ['7+', 7, 99]].map(([b, lo, hi]) => { const s = rows.filter((r) => r.distilleries_15mi >= lo && r.distilleries_15mi <= hi); return { b, n: s.length, rel: median(s.map((r) => r.rev_vs_br_median)) }; }).filter((d) => d.n);
   bars($('#c-dens'), den, { cat: (d) => d.b, tick: (d) => d.b + ' distilleries', val: (d) => d.rel || 0, fmt: (d) => d.rel.toFixed(2) + '×', color: (d) => (d.rel || 0) >= 1 ? '#0f4c3a' : '#b9bdb8', tip: (d) => [d.n + ' listings', 'Revenue vs. same size: ' + d.rel.toFixed(2) + '×'] });
   // amenity lift
-  const ar = filt(['tier', 'amen']);
+  const ar = filt(['tier', 'amen', 'rev']);
   const AM = ['Hot Tub', 'Game Room', 'Pool', 'Sauna', 'Pool Table', 'Movie Theater', 'Pickleball', 'Golf Simulator', 'Mini Golf', 'Waterfront', 'Fire Pit', 'Outdoor Dining Area', 'Gym', 'Lake Access', 'Pool Heater', 'Playground', 'speakeasy', 'acreage'];
   const nm = { speakeasy: 'Speakeasy / bourbon bar', acreage: 'Farm / acreage', 'Outdoor Dining Area': 'Outdoor dining' };
   const has = (r, a) => a === 'speakeasy' ? !!r.speakeasy_bar : a === 'acreage' ? !!r.acreage_farm : (r.amenities || '').split('|').includes(a);
   const lift = AM.map((a) => { const w = ar.filter((r) => has(r, a)), wo = ar.filter((r) => !has(r, a)); if (w.length < 5 || !wo.length) return null; const lw = median(w.map((r) => r.rev_vs_br_median)), lo = median(wo.map((r) => r.rev_vs_br_median));
     return { a: nm[a] || a, n: w.length, share: Math.round(w.length / ar.length * 100), lw, lo, lift: lw / lo }; }).filter(Boolean).sort((x, y) => y.lift - x.lift);
+  const band = ar.filter(inBand);
+  const amRows = AM.map((a) => { const w = ar.filter((r) => has(r, a)), wo = ar.filter((r) => !has(r, a)); if (!w.length) return null; const lw = median(w.map((r) => r.rev_vs_br_median)), lo = wo.length ? median(wo.map((r) => r.rev_vs_br_median)) : null;
+    return { a: nm[a] || a, n: w.length, pen: Math.round(w.length / ar.length * 100), bpen: band.length ? Math.round(band.filter((r) => has(r, a)).length / band.length * 100) : null, up: lo ? lw / lo : null }; }).filter(Boolean).sort((x, y) => y.pen - x.pen);
+  $('#amtable tbody').innerHTML = amRows.length ? amRows.map((d) => `<tr><td>${esc(d.a)}</td><td class="num">${d.n}</td><td class="num">${d.pen}%</td><td class="num">${d.bpen == null ? '—' : d.bpen + '%'}</td><td class="num">${d.up == null || d.n < 5 ? '—' : d.up.toFixed(2) + '×'}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">No listings match these filters.</td></tr>';
   bars($('#c-amen'), lift, { horizontal: true, ref: 1, cat: (d) => d.a, val: (d) => d.lift, fmt: (d) => d.lift.toFixed(2) + '×', color: (d) => d.lift >= 1.15 ? '#0f4c3a' : d.lift >= 1 ? '#2e7d5b' : '#b9bdb8', tip: (d) => [d.n + ' listings have it (' + d.share + '%)', 'With: ' + d.lw.toFixed(2) + '× · Without: ' + d.lo.toFixed(2) + '×'] });
   // bedrooms
-  const br = Array.from(d3.group(filt(['tier', 'amen', 'minbr']), (r) => Math.min(r.bedrooms, 7)), ([b, rs]) => ({ b, lab: b === 7 ? '7+' : String(b), n: rs.length, odds: Math.round(rs.filter(inBand).length / rs.length * 100), med: median(rs.map((r) => r.revenue)) })).sort((a, c) => a.b - c.b);
+  const br = Array.from(d3.group(filt(['tier', 'amen', 'minbr', 'rev']), (r) => Math.min(r.bedrooms, 7)), ([b, rs]) => ({ b, lab: b === 7 ? '7+' : String(b), n: rs.length, odds: Math.round(rs.filter(inBand).length / rs.length * 100), med: median(rs.map((r) => r.revenue)) })).sort((a, c) => a.b - c.b);
   bars($('#c-br'), br, { cat: (d) => d.lab, tick: (d) => d.lab + ' BR', val: (d) => d.odds, fmt: (d) => d.odds + '%', color: (d) => d.odds >= 50 ? '#e9a23b' : '#0f4c3a', tip: (d) => [d.n + ' listings', d.odds + '% reach the ' + bandLabel(), 'Median revenue ' + money(d.med)] });
+  // bedroom distribution
+  const odBase = filt(['tier', 'rev']);
+  const brRows = Array.from(d3.group(rows, (r) => Math.min(r.bedrooms, 7)), ([b, rs]) => { const ob = odBase.filter((r) => Math.min(r.bedrooms, 7) === b);
+    return { b, lab: b === 7 ? '7+' : String(b), n: rs.length, share: Math.round(rs.length / rows.length * 100), rev: median(rs.map((r) => r.revenue)), adr: median(rs.map((r) => r.adr)), occ: median(rs.map((r) => r.occupancy)), odds: ob.length ? Math.round(ob.filter(inBand).length / ob.length * 100) : null }; }).sort((a, c) => a.b - c.b);
+  $('#brtable tbody').innerHTML = brRows.length ? brRows.map((d) => `<tr><td>${d.lab} BR</td><td class="num">${d.n}</td><td class="num">${d.share}%</td><td class="num">${money(d.rev)}</td><td class="num">${money(d.adr)}</td><td class="num">${Math.round(d.occ * 100)}%</td><td class="num">${d.odds == null ? '—' : d.odds + '%'}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">No listings match these filters.</td></tr>';
+  // revenue distribution
+  const RB = [[0, 25000, 'Under $25K'], [25000, 50000, '$25–50K'], [50000, 75000, '$50–75K'], [75000, 100000, '$75–100K'], [100000, 150000, '$100–150K'], [150000, 200000, '$150–200K'], [200000, Infinity, '$200K+']];
+  const rvRows = RB.map(([lo, hi, lab]) => { const rs = rows.filter((r) => r.revenue >= lo && r.revenue < hi); return { lab, n: rs.length, share: rows.length ? Math.round(rs.length / rows.length * 100) : 0, br: median(rs.map((r) => r.bedrooms)), adr: median(rs.map((r) => r.adr)), occ: median(rs.map((r) => r.occupancy)) }; });
+  bars($('#c-revdist'), rows.length ? rvRows : [], { cat: (d) => d.lab, val: (d) => d.n, fmt: (d) => d.n, color: () => '#0f4c3a', tip: (d) => [d.n + ' listings (' + d.share + '%)', 'Median ADR ' + money(d.adr)] });
+  $('#revtable tbody').innerHTML = rows.length ? rvRows.filter((d) => d.n).map((d) => `<tr><td>${d.lab}</td><td class="num">${d.n}</td><td class="num">${d.share}%</td><td class="num">${d.br ?? '—'}</td><td class="num">${money(d.adr)}</td><td class="num">${d.occ == null ? '—' : Math.round(d.occ * 100) + '%'}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No listings match these filters.</td></tr>';
   // routes
   const rs = Array.from(d3.group(ROUTES, (d) => d.route), ([route, legs]) => { const stops = legs.flatMap((l) => [[l.from_lat, l.from_lng], [l.to_lat, l.to_lng]]); const near = rows.filter((r) => stops.some((s) => miles(r.lat, r.lng, s[0], s[1]) <= 5));
     return { route, legs: legs.length, min: d3.sum(legs, (l) => l.minutes), n: near.length, med: near.length ? median(near.map((r) => r.revenue)) : null }; });
