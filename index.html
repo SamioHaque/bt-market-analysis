@@ -49,6 +49,21 @@
   .fhead { font-weight:600; border-bottom:2px solid var(--orange); padding-bottom:3px; }
   label.f { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
   select, input[type=number] { font:inherit; color:var(--fg); background:#fff; border:1px solid var(--line); border-radius:7px; padding:6px 8px; width:100%; }
+  [hidden] { display:none !important; }
+  .leaflet-editing-icon { width:12px !important; height:12px !important; margin-left:-6px !important; margin-top:-6px !important; border-radius:50%; border:2px solid #e9a23b !important; background:#fff !important; }
+  .leaflet-editing-icon.leaflet-edit-move { cursor:move; }
+  .leaflet-middle-icon { opacity:.55; width:9px !important; height:9px !important; margin-left:-4.5px !important; margin-top:-4.5px !important; }
+  .zbox { display:flex; flex-direction:column; gap:7px; padding-bottom:8px; border-bottom:1px dashed var(--line); }
+  .zrow { display:flex; gap:6px; align-items:flex-end; }
+  .btn.sm { padding:6px 12px; font-size:12px; }
+  .btn.sm:disabled { opacity:.45; cursor:not-allowed; }
+  .btn.ghost2 { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  .btn.ghost2:hover { background:#f1f3f2; }
+  .zmsg { margin:0; font-size:11px; color:var(--muted); }
+  .zmsg.err { color:var(--bad); }
+  .zsum { font-size:12px; background:#fbf5ea; border:1px solid #f0dcb8; border-radius:8px; padding:7px 9px; }
+  .zsum b { display:block; }
+  .zpin { background:none; border:0; }
   .custom { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; }
   .custom[hidden] { display:none; }
   .hint { grid-column:1/-1; font-size:11px; color:var(--muted); }
@@ -129,6 +144,16 @@
     <p class="sub hide-full">Listings colored by revenue tier, with distilleries, racing, towns and the common drive routes. Use the polygon tool on the map to draw your own area; drag its points to reshape it.</p>
     <div class="explore" id="explore">
       <form class="card filters" id="filters" onsubmit="return false">
+        <div class="zbox" id="zbox">
+          <div class="fhead">Zillow property</div>
+          <label class="f">Paste a Zillow link<input id="z-url" type="url" placeholder="https://www.zillow.com/homedetails/…"></label>
+          <div class="zrow"><button type="button" class="btn sm" id="z-place">Place on map</button><button type="button" class="btn sm ghost2" id="z-clear">Clear</button></div>
+          <div class="zrow"><label class="f" style="flex:1">Radius<select id="z-rad"><option value="1">1 mi</option><option value="3" selected>3 mi</option><option value="6">6 mi</option><option value="10">10 mi</option><option value="custom">Custom…</option></select></label>
+            <label class="f" style="flex:1" id="z-custom-wrap" hidden>Custom (mi)<input id="z-custom" type="number" min="0.25" step="0.25" value="2"></label></div>
+          <button type="button" class="btn sm" id="z-show" disabled>Show Airbnbs within radius</button>
+          <p class="zmsg" id="z-msg">Paste a link and click "Place on map". If the address can't be found, click the map to place it.</p>
+          <div class="zsum" id="z-sum" hidden></div>
+        </div>
         <div class="fhead">Filters</div>
         <label class="f">Area<select id="f-zone"></select></label>
         <label class="f">Bedrooms<select id="f-minbr"><option value="0">Any</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option><option value="5">5+</option><option value="6">6+</option></select></label>
@@ -285,7 +310,7 @@ function initControls() {
   on('#f-route', (e) => { st.route = e.target.value; update(); });
   $$('#f-amen input').forEach((i) => i.addEventListener('change', () => { st.amen = $$('#f-amen input:checked').map((x) => x.value); update(); }));
   $$('#f-layers input').forEach((i) => i.addEventListener('change', () => { st.layers = $$('#f-layers input:checked').map((x) => x.value); update(); }));
-  $('#reset').addEventListener('click', () => { Object.assign(st, JSON.parse(JSON.stringify(DEF))); drawn.clearLayers(); update(); });
+  $('#reset').addEventListener('click', () => { Object.assign(st, JSON.parse(JSON.stringify(DEF))); drawn.clearLayers(); if (window.zClear) window.zClear(); update(); });
 }
 function syncControls() {
   $('#f-zone').value = st.zone; $('#f-minbr').value = String(st.minbr); $('#f-tier').value = st.tier; $('#f-custom').hidden = st.tier !== 'custom';
@@ -313,6 +338,66 @@ map.addControl(new L.Control.Draw({ position: 'topleft', edit: { featureGroup: d
   draw: { polygon: { allowIntersection: false, showArea: false, shapeOptions: { color: '#e9a23b', weight: 3, dashArray: '7 4', fillOpacity: 0.12 } }, rectangle: { shapeOptions: { color: '#e9a23b', weight: 3, dashArray: '7 4', fillOpacity: 0.12 } }, circle: false, circlemarker: false, marker: false, polyline: false } }));
 const areaFrom = (layer) => { const ll = layer.getLatLngs(); const ring = Array.isArray(ll[0]) ? ll[0] : ll; return ring.map((p) => [p.lng, p.lat]); };
 map.on(L.Draw.Event.CREATED, (e) => { drawn.clearLayers(); drawn.addLayer(e.layer); st.area = areaFrom(e.layer); update(); });
+
+/* ---------- Zillow property: place, radius, reshapeable comp area ---------- */
+(() => {
+  const Z = { pin: null, ring: null, poly: null, lat: null, lng: null, addr: '', url: '', picking: false };
+  const msg = (t, err) => { const m = $('#z-msg'); m.textContent = t; m.classList.toggle('err', !!err); };
+  const radius = () => $('#z-rad').value === 'custom' ? Math.max(0.25, +$('#z-custom').value || 1) : +$('#z-rad').value;
+  const pinIcon = L.divIcon({ className: 'zpin', iconSize: [30, 38], iconAnchor: [15, 36],
+    html: '<svg width="30" height="38" viewBox="0 0 30 38"><path d="M15 37C15 37 2 22 2 14a13 13 0 0 1 26 0c0 8-13 23-13 23z" fill="#c0392b" stroke="#fff" stroke-width="2"/><path d="M8.5 15 15 9.5l6.5 5.5v6h-13z" fill="#fff"/></svg>' });
+  const parse = (u) => { const m = String(u).match(/zillow\.com\/homedetails\/([^/]+)\/(\d+)_zpid/i); if (!m) return null; return { addr: decodeURIComponent(m[1]).replace(/-/g, ' '), zpid: m[2] }; };
+  const ringPts = (lat, lng, r, n = 12) => Array.from({ length: n }, (_, i) => { const a = 2 * Math.PI * i / n; return [lat + Math.sin(a) * r / 69, lng + Math.cos(a) * r / (69 * Math.cos(lat * Math.PI / 180))]; });
+  function setPin(lat, lng) {
+    Z.lat = lat; Z.lng = lng;
+    if (Z.pin) map.removeLayer(Z.pin);
+    Z.pin = L.marker([lat, lng], { icon: pinIcon, zIndexOffset: 2000, draggable: true }).addTo(map)
+      .bindTooltip('<b>Zillow property</b><br>' + esc(Z.addr || 'Placed on map') + '<br><span style="color:#5f6b65">Drag to adjust</span>', { direction: 'top', offset: [0, -34] });
+    Z.pin.on('dragend', () => { const p = Z.pin.getLatLng(); Z.lat = p.lat; Z.lng = p.lng; drawRing(); if (Z.poly) showRadius(); });
+    drawRing(); $('#z-show').disabled = false; map.setView([lat, lng], Math.max(map.getZoom(), 12));
+  }
+  function drawRing() { if (Z.ring) map.removeLayer(Z.ring); if (Z.lat == null) return;
+    Z.ring = L.circle([Z.lat, Z.lng], { radius: radius() * 1609.34, color: '#c0392b', weight: 1.5, dashArray: '4 5', fill: false, interactive: false }).addTo(map); }
+  function summary() {
+    if (Z.lat == null) { $('#z-sum').hidden = true; return; }
+    const inA = st.area ? LIST.filter((r) => inPoly(st.area, r.lng, r.lat)) : [];
+    const s = $('#z-sum'); s.hidden = false;
+    s.innerHTML = `<b>${esc(Z.addr || 'Placed property')}</b>${Z.url ? `<a href="${esc(Z.url)}" target="_blank" rel="noopener">Open on Zillow ↗</a><br>` : ''}` +
+      (Z.poly ? `${inA.length} Airbnb listings in the comp area · median ${money(median(inA.map((r) => r.revenue)))} · ${inA.filter((r) => r.percentile >= 80).length} in the top 20%.<br><span style="color:#5f6b65">Drag the orange points to reshape; drag a midpoint to add a point.</span>` : 'Click "Show Airbnbs within radius" to filter the page to this area.');
+  }
+  function showRadius() {
+    if (Z.lat == null) return;
+    drawn.clearLayers();
+    Z.poly = L.polygon(ringPts(Z.lat, Z.lng, radius()), { color: '#e9a23b', weight: 3, dashArray: '7 4', fillOpacity: 0.1 });
+    drawn.addLayer(Z.poly);
+    if (Z.poly.editing) { Z.poly.editing.enable(); Z.poly.on('edit', () => { st.area = areaFrom(Z.poly); update(); summary(); }); }
+    st.area = areaFrom(Z.poly); update(); summary();
+    map.fitBounds(Z.poly.getBounds().pad(0.15));
+  }
+  window.zClear = () => { ['pin', 'ring'].forEach((k) => { if (Z[k]) map.removeLayer(Z[k]); Z[k] = null; });
+    if (Z.poly) { if (Z.poly.editing) Z.poly.editing.disable(); drawn.removeLayer(Z.poly); Z.poly = null; st.area = null; }
+    Z.lat = Z.lng = null; Z.addr = Z.url = ''; Z.picking = false; $('#z-show').disabled = true; $('#z-sum').hidden = true; $('#z-url').value = ''; $('#map').style.cursor = '';
+    msg('Paste a link and click "Place on map". If the address can\u2019t be found, click the map to place it.'); };
+  map.on(L.Draw.Event.CREATED, () => { if (Z.poly) { Z.poly = null; summary(); } });
+  map.on('click', (e) => { if (!Z.picking) return; Z.picking = false; $('#map').style.cursor = ''; setPin(e.latlng.lat, e.latlng.lng); msg('Placed. Drag the red pin to fine-tune, then show Airbnbs within the radius.'); summary(); });
+  $('#z-place').addEventListener('click', async () => {
+    const p = parse($('#z-url').value.trim());
+    if (!p) { msg('That doesn\u2019t look like a Zillow homedetails link. You can also click the map to place a property.', true); Z.picking = true; $('#map').style.cursor = 'crosshair'; return; }
+    Z.addr = p.addr; Z.url = $('#z-url').value.trim(); msg('Finding ' + p.addr + '…');
+    try {
+      const q = async (s) => { const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(s)); return r.ok ? r.json() : []; };
+      let res = await q(p.addr);
+      if (!res.length) res = await q(p.addr.replace(/^\d+\s+/, ''));
+      if (!res.length) throw new Error('not found');
+      setPin(+res[0].lat, +res[0].lon); msg('Placed from the address. Check the pin; drag it if it\u2019s off.'); summary();
+    } catch (e) { Z.picking = true; $('#map').style.cursor = 'crosshair'; msg('Couldn\u2019t find that address automatically. Click the map where the property is.', true); }
+  });
+  $('#z-rad').addEventListener('change', () => { $('#z-custom-wrap').hidden = $('#z-rad').value !== 'custom'; drawRing(); if (Z.poly) showRadius(); });
+  $('#z-custom').addEventListener('change', () => { drawRing(); if (Z.poly) showRadius(); });
+  $('#z-show').addEventListener('click', showRadius);
+  $('#z-clear').addEventListener('click', () => { window.zClear(); update(); });
+  window.zSummary = summary;
+})();
 map.on(L.Draw.Event.EDITED, () => { const l = drawn.getLayers()[0]; st.area = l ? areaFrom(l) : null; update(); });
 map.on(L.Draw.Event.DELETED, () => { const l = drawn.getLayers()[0]; st.area = l ? areaFrom(l) : null; update(); });
 
@@ -447,7 +532,7 @@ function update() {
   $('#t-med').textContent = $('#k-rev').textContent = money(mr); $('#t-top').textContent = $('#k-top').textContent = share + '%';
   $('#k-adr').textContent = money(median(rows.map((r) => r.adr))); $('#k-occ').textContent = rows.length ? Math.round(median(rows.map((r) => r.occupancy)) * 100) + '%' : '—';
   $('#k-rel').textContent = rel == null ? '—' : rel.toFixed(2) + '×';
-  drawMap(rows); listingTable(rows);
+  drawMap(rows); listingTable(rows); if (window.zSummary) window.zSummary();
   // areas
   const zr = Array.from(d3.group(filt(['tier', 'rev']), (r) => r.zone), ([zone, rs]) => { const big = rs.filter((r) => r.bedrooms >= 4); const rl = median(rs.map((r) => r.rev_vs_br_median));
     return { zone, n: rs.length, big: big.length, med: big.length ? median(big.map((r) => r.revenue)) : null, rel: rl, top: big.filter(inBand).length }; }).sort((a, b) => (b.rel || 0) - (a.rel || 0));
